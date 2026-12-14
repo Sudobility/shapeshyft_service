@@ -13,6 +13,7 @@ import {
   successResponse,
   errorResponse,
   type JsonSchema,
+  detectRequiredCapabilities,
   type AiExecutionResponse,
   type AiPromptResponse,
   type LlmProvider,
@@ -28,6 +29,7 @@ import {
   validateWhisperRequest,
   isTranscriptionModel,
   getProviderForModel,
+  getModelCapabilities,
   extractReservedFields,
   resolveMaxOutputTokens,
   resolveProviderOverride,
@@ -651,7 +653,8 @@ export function createAiRouter(ctx: ServiceContext) {
 
     // Extract media from input data (after removing reserved fields)
     const extractionResult = extractMediaFromInput(
-      inputWithoutReserved as Record<string, unknown>
+      inputWithoutReserved as Record<string, unknown>,
+      endpoint.input_schema as JsonSchema | undefined
     );
     if (extractionResult.error) {
       return { ok: false, status: 400, error: extractionResult.error };
@@ -673,14 +676,40 @@ export function createAiRouter(ctx: ServiceContext) {
     }
 
     // Validate media capabilities if media was extracted
-    if (media.length > 0 && model) {
+    const declared = detectRequiredCapabilities(
+      null,
+      endpoint.output_schema as JsonSchema,
+      false
+    );
+    const configured =
+      endpoint.expects_media_output as LLMRequest["expectsMediaOutput"];
+    const output =
+      configured ??
+      (declared.voiceOutput || declared.musicOutput || declared.audioOutput
+        ? {
+            voice: declared.voiceOutput,
+            music: declared.musicOutput,
+            audio: declared.audioOutput,
+          }
+        : undefined);
+    if (
+      model &&
+      (media.length > 0 || output?.voice || output?.music || output?.audio)
+    ) {
       const validation = validateMediaCapabilities({
         model,
         provider,
         inputMedia: media,
         expectsOutput: {
-          // For now, we don't have explicit output config in endpoints
-          // This can be extended when we add output media support
+          voice: output?.voice,
+          audio:
+            output?.audio &&
+            !(
+              configured?.audio &&
+              !declared.audioOutput &&
+              getModelCapabilities(model).voiceOutput
+            ),
+          music: output?.music,
         },
       });
 
@@ -712,13 +741,6 @@ export function createAiRouter(ctx: ServiceContext) {
       provider,
     });
 
-    // Parse media output configuration from endpoint
-    const expectsMediaOutput = endpoint.expects_media_output as {
-      audio?: boolean;
-      image?: boolean;
-      video?: boolean;
-    } | null;
-
     return {
       ok: true,
       prompts,
@@ -731,7 +753,7 @@ export function createAiRouter(ctx: ServiceContext) {
         },
         model,
         media: media.length > 0 ? media : undefined,
-        expectsMediaOutput: expectsMediaOutput ?? undefined,
+        expectsMediaOutput: output ?? undefined,
         webSearch: resolveWebSearch(
           endpoint.web_search ?? false,
           webSearchPreference

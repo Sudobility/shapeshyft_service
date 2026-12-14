@@ -173,6 +173,8 @@ export const ipAllowlistSchema = z.array(ipv4Schema).nullable().optional();
 export const mediaOutputConfigSchema = z
   .object({
     audio: z.boolean().optional(),
+    voice: z.boolean().optional(),
+    music: z.boolean().optional(),
     image: z.boolean().optional(),
     video: z.boolean().optional(),
   })
