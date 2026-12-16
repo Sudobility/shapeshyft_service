@@ -30,6 +30,8 @@ import {
   isTranscriptionModel,
   getProviderForModel,
   getModelCapabilities,
+  defaultModelFor,
+  getAudioOperation,
   extractReservedFields,
   resolveMaxOutputTokens,
   resolveProviderOverride,
@@ -683,6 +685,9 @@ export function createAiRouter(ctx: ServiceContext) {
     );
     const configured =
       endpoint.expects_media_output as LLMRequest["expectsMediaOutput"];
+    if (!model && getAudioOperation(provider, defaultModelFor(provider)))
+      model = defaultModelFor(provider);
+    const operation = getAudioOperation(provider, model);
     const output =
       configured ??
       (declared.voiceOutput || declared.musicOutput || declared.audioOutput
@@ -691,7 +696,62 @@ export function createAiRouter(ctx: ServiceContext) {
             music: declared.musicOutput,
             audio: declared.audioOutput,
           }
-        : undefined);
+        : operation && operation !== "transcribe"
+          ? { [operation]: true }
+          : undefined);
+    const fields = cleanedInput as Record<string, unknown> | null;
+    const text = fields?.text ?? fields?.prompt;
+    const literalPrompt =
+      operation || (provider === "elevenlabs" && typeof text === "string");
+    if (operation) {
+      if (
+        operation === "transcribe" &&
+        (media.length !== 1 ||
+          media[0]?.type !== "audio" ||
+          media[0].format !== "base64" ||
+          (media[0].audioKind && media[0].audioKind !== "voice"))
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          error: "Transcription requires one voice recording",
+        };
+      }
+      const edit = provider === "fal" && model?.endsWith("/audio-to-audio");
+      if (
+        edit &&
+        (media.length !== 1 ||
+          media[0]?.type !== "audio" ||
+          media[0].format !== "base64" ||
+          (media[0].audioKind && media[0].audioKind !== operation))
+      )
+        return {
+          ok: false,
+          status: 400,
+          error: "Expected one matching audio reference",
+        };
+      if (
+        operation !== "transcribe" &&
+        ((!edit && media.length) || typeof text !== "string" || !text.trim())
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          error: "Invalid prompt or attachments for audio generation",
+        };
+      }
+      if (
+        Object.entries(output ?? {}).some(
+          ([kind, enabled]) => enabled && kind !== operation
+        )
+      ) {
+        return {
+          ok: false,
+          status: 400,
+          error: "Requested output does not match the audio model",
+        };
+      }
+    }
     if (
       model &&
       (media.length > 0 || output?.voice || output?.music || output?.audio)
@@ -718,7 +778,7 @@ export function createAiRouter(ctx: ServiceContext) {
       }
 
       // Additional Whisper validation
-      if (isTranscriptionModel(model)) {
+      if (provider === "groq" && isTranscriptionModel(model)) {
         const whisperValidation = validateWhisperRequest(model, media);
         if (!whisperValidation.valid) {
           return {
@@ -746,8 +806,20 @@ export function createAiRouter(ctx: ServiceContext) {
       prompts,
       ceilingValue: ceiling.value,
       request: {
-        prompt: prompts.user,
-        systemPrompt: prompts.system,
+        prompt: literalPrompt
+          ? typeof text === "string"
+            ? text
+            : ""
+          : prompts.user,
+        voice:
+          literalPrompt && typeof fields?.voice === "string"
+            ? fields.voice
+            : undefined,
+        lyrics:
+          operation === "music" && typeof fields?.lyrics === "string"
+            ? fields.lyrics
+            : undefined,
+        systemPrompt: literalPrompt ? undefined : prompts.system,
         outputSchema: (endpoint.output_schema as JsonSchema) ?? {
           type: "object",
         },
@@ -907,7 +979,7 @@ export function createAiRouter(ctx: ServiceContext) {
       belong to the same provider: any other would receive a Groq key.
     */
     const extractionModel =
-      model && isTranscriptionModel(model)
+      credential.provider === "groq" && model && isTranscriptionModel(model)
         ? (endpoint.transcription_extraction_model ?? undefined)
         : undefined;
     if (

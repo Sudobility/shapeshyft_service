@@ -18,6 +18,7 @@ import {
 import {
   PROVIDERS,
   PROVIDER_MODELS,
+  getAudioOperation,
   MODEL_CAPABILITIES,
   MODEL_PRICING,
   DEFAULT_MODEL_PRICING,
@@ -103,6 +104,7 @@ export function createProvidersRouter() {
         // Build response with model details
         const models = modelIds.map(modelId => ({
           id: modelId,
+          operation: getAudioOperation(provider as LlmProvider, modelId),
           capabilities: MODEL_CAPABILITIES[modelId] ?? {},
           pricing: MODEL_PRICING[modelId] ?? DEFAULT_MODEL_PRICING,
         }));

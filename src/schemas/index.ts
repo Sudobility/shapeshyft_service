@@ -108,6 +108,8 @@ export const llmProviderSchema = z.enum([
   "pika",
   // Audio-generation provider
   "elevenlabs",
+  "deepgram",
+  "self_hosted_audio",
 ]);
 
 export const httpMethodSchema = z.enum(["GET", "POST"]);

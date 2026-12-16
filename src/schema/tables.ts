@@ -58,6 +58,8 @@ export const LLM_PROVIDER_VALUES = [
   "pika",
   // Audio-generation provider
   "elevenlabs",
+  "deepgram",
+  "self_hosted_audio",
 ] as const;
 
 export function createServiceTables(

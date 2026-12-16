@@ -31,7 +31,7 @@ export async function initServiceTables(
   // Create enums (if they don't exist)
   await client.unsafe(`
     DO $$ BEGIN
-      CREATE TYPE ${s}.llm_provider AS ENUM ('openai', 'anthropic', 'gemini', 'mistral', 'cohere', 'groq', 'xai', 'deepseek', 'perplexity', 'lm_studio', 'jev', 'openrouter', 'bytedance', 'bfl', 'ideogram', 'recraft', 'stability', 'fal', 'leonardo', 'luma', 'alibaba', 'runway', 'kling', 'minimax', 'pika', 'elevenlabs');
+      CREATE TYPE ${s}.llm_provider AS ENUM ('openai', 'anthropic', 'gemini', 'mistral', 'cohere', 'groq', 'xai', 'deepseek', 'perplexity', 'lm_studio', 'jev', 'openrouter', 'bytedance', 'bfl', 'ideogram', 'recraft', 'stability', 'fal', 'leonardo', 'luma', 'alibaba', 'runway', 'kling', 'minimax', 'pika', 'elevenlabs', 'deepgram', 'self_hosted_audio');
     EXCEPTION
       WHEN duplicate_object THEN null;
     END $$;
@@ -129,6 +129,8 @@ export async function initServiceTables(
       IF NOT EXISTS (SELECT 1 FROM pg_enum WHERE enumlabel = 'pika' AND enumtypid = '${s}.llm_provider'::regtype) THEN
         ALTER TYPE ${s}.llm_provider ADD VALUE 'pika';
       END IF;
+      ALTER TYPE ${s}.llm_provider ADD VALUE IF NOT EXISTS 'deepgram';
+      ALTER TYPE ${s}.llm_provider ADD VALUE IF NOT EXISTS 'self_hosted_audio';
       -- Add elevenlabs if not exists (audio generation: TTS)
       IF NOT EXISTS (SELECT 1 FROM pg_enum WHERE enumlabel = 'elevenlabs' AND enumtypid = '${s}.llm_provider'::regtype) THEN
         ALTER TYPE ${s}.llm_provider ADD VALUE 'elevenlabs';
