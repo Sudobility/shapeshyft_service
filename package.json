@@ -1,6 +1,6 @@
 {
   "name": "@sudobility/shapeshyft_service",
-  "version": "1.0.31",
+  "version": "1.0.32",
   "description": "Shared tables, routes and middleware for ShapeShyft-style structured-output APIs",
   "type": "module",
   "main": "./dist/index.js",
@@ -32,7 +32,7 @@
   "license": "BUSL-1.1",
   "dependencies": {
     "@hono/zod-validator": "~0.7.6",
-    "@sudobility/shapeshyft_engine": "^1.0.23",
+    "@sudobility/shapeshyft_engine": "^1.0.24",
     "resend": "~6.28.0",
     "zod": "~3.25.76"
   },
@@ -41,7 +41,7 @@
     "@sudobility/entity_service": "^1.0.56",
     "@sudobility/ratelimit_service": "^1.0.54",
     "@sudobility/subscription_service": "^1.0.38",
-    "@sudobility/types": "^1.11.2",
+    "@sudobility/types": "^1.11.3",
     "drizzle-orm": "^0.45.0",
     "firebase-admin": "^13.6.0",
     "hono": "^4.10.7",
@@ -55,7 +55,7 @@
     "@sudobility/ratelimit_service": "^1.0.54",
     "@sudobility/subscription_service": "^1.0.38",
     "@sudobility/test-db-guard": "^1.0.3",
-    "@sudobility/types": "^1.11.2",
+    "@sudobility/types": "^1.11.3",
     "@types/bun": "latest",
     "@types/node": "~24.19.2",
     "@typescript-eslint/eslint-plugin": "~8.72.0",

@@ -2,6 +2,7 @@
  * @fileoverview Service configuration and the context every router closes over
  */
 
+import type { ExtensionDispatcher } from "./extension-dispatch.js";
 import type { Context } from "hono";
 import type { RateLimitsConfig } from "@sudobility/ratelimit_service";
 import { createLLMProvider } from "@sudobility/shapeshyft_engine";
@@ -51,6 +52,7 @@ export interface ShapeshyftServiceConfig {
   auth: AuthAdapter;
   email: EmailSender;
   credentials: ProviderCredentialResolver;
+  extensionDispatcher?: ExtensionDispatcher;
   /**
    * The TCP peer address of a request, e.g.
    * `c => getConnInfo(c).remote.address ?? null` with `getConnInfo` from
@@ -78,6 +80,7 @@ export interface ServiceContext {
   auth: AuthAdapter;
   email: EmailSender;
   credentials: ProviderCredentialResolver;
+  extensionDispatcher?: ExtensionDispatcher;
   getPeerAddress: (c: Context) => string | null | undefined;
   hooks: InvokeHooks;
   logger: Logger;
@@ -107,6 +110,7 @@ export function buildContext(config: ShapeshyftServiceConfig): ServiceContext {
     auth: config.auth,
     email: config.email,
     credentials: config.credentials,
+    extensionDispatcher: config.extensionDispatcher,
     getPeerAddress: config.getPeerAddress,
     hooks: config.hooks ?? {},
     logger,

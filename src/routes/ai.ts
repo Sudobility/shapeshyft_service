@@ -43,6 +43,7 @@ import {
   RateLimitChecker,
 } from "@sudobility/ratelimit_service";
 import { SubscriptionHelper } from "@sudobility/subscription_service";
+import type { ExecutionPlan } from "../extension-dispatch.js";
 import type { ServiceContext } from "../context.js";
 import type {
   EndpointRow,
@@ -374,7 +375,7 @@ export function createAiRouter(ctx: ServiceContext) {
    */
   async function validateAndGetContext(
     c: any,
-    mode: "invoke" | "prompt"
+    mode: "invoke" | "prompt" | "extension"
   ): Promise<ValidationResult> {
     const { organizationPath, projectName, endpointName } =
       c.req.valid("param");
@@ -523,6 +524,26 @@ export function createAiRouter(ctx: ServiceContext) {
     // 8. A call-time provider override (`llm_provider` / `llm_model`). An
     // invalid one fails before anything is resolved or counted.
     const reserved = extractReservedFields(inputData);
+    if (mode === "extension") {
+      if (
+        reserved.llmProvider !== undefined ||
+        reserved.llmModel !== undefined
+      ) {
+        return {
+          success: false,
+          response: c.json(errorResponse("CONFLICTING_OVERRIDE"), 400),
+        };
+      }
+      return {
+        success: true,
+        entity,
+        project,
+        endpoint,
+        credential: null,
+        override: null,
+        inputData,
+      };
+    }
     const overrideResult = resolveProviderOverride(
       reserved.llmProvider,
       reserved.llmModel
@@ -928,7 +949,124 @@ export function createAiRouter(ctx: ServiceContext) {
   /**
    * Handle AI endpoint execution - generates prompt, calls LLM, returns response
    */
+  async function handleExtensionRequest(c: any, token: string) {
+    const start = Date.now();
+    const validated = await validateAndGetContext(c, "extension");
+    if (!validated.success) return validated.response;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      return c.json(errorResponse("INVALID_SESSION"), 400);
+    }
+    if (
+      !ctx.extensionDispatcher ||
+      ctx.hooks.beforeInvoke ||
+      ctx.hooks.afterInvoke
+    ) {
+      return c.json(errorResponse("EXTENSION_UNAVAILABLE"), 503);
+    }
+    const session = ctx.extensionDispatcher.resolve(token);
+    if (!session) return c.json(errorResponse("INVALID_SESSION"), 400);
+    const { entity, endpoint, inputData } = validated;
+    const limit = await checkRateLimit(c, entity);
+    if (limit) return limit;
+    const target = session.target;
+    const planned = await planCall(
+      endpoint,
+      inputData,
+      target.kind === "cloud" ? target.provider : "openai",
+      target.kind === "cloud" ? target.model : undefined
+    );
+    if (!planned.ok)
+      return c.json(errorResponse(planned.error), planned.status);
+    const request = planned.request;
+    const hasMedia = Boolean(
+      request.media?.length ||
+      Object.values(request.expectsMediaOutput ?? {}).some(Boolean)
+    );
+    if (target.kind === "cli" && (hasMedia || request.webSearch)) {
+      return c.json(errorResponse("UNSUPPORTED"), 422);
+    }
+    if (hasMedia && endpoint.output_media_format === "url") {
+      return c.json(errorResponse("UNSUPPORTED_MEDIA_URL"), 422);
+    }
+    const plan: ExecutionPlan = {
+      prompt: request.prompt,
+      systemPrompt: request.systemPrompt,
+      outputSchema: request.outputSchema,
+      temperature: request.temperature,
+      maxTokens: request.maxTokens,
+      media: request.media,
+      expectsMediaOutput: request.expectsMediaOutput,
+      webSearch: request.webSearch,
+      voice: request.voice,
+      lyrics: request.lyrics,
+      extractionModel:
+        target.kind === "cloud" &&
+        target.provider === "groq" &&
+        isTranscriptionModel(target.model)
+          ? (endpoint.transcription_extraction_model ?? undefined)
+          : undefined,
+    };
+    let result;
+    try {
+      result = await session.execute(plan, {
+        signal: c.req.raw.signal,
+        timeoutMs: hasMedia ? 900_000 : 120_000,
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      switch (code) {
+        case "BUSY":
+          return c.json(errorResponse(code), 429);
+        case "TOO_LARGE":
+          return c.json(errorResponse(code), 413);
+        case "UNSUPPORTED":
+          return c.json(errorResponse(code), 422);
+        case "DISCONNECTED":
+          return c.json(errorResponse(code), 503);
+        case "DEADLINE":
+          return c.json(errorResponse(code), 504);
+        default:
+          return c.json(errorResponse("PROVIDER_FAILED"), 502);
+      }
+    }
+    const latency = Date.now() - start;
+    const usage = result.usage;
+    await incrementCallCount(endpoint.uuid);
+    await db.insert(usageAnalytics).values({
+      endpoint_id: endpoint.uuid,
+      success: true,
+      tokens_input: usage?.promptTokens ?? 0,
+      tokens_output: usage?.completionTokens ?? 0,
+      latency_ms: latency,
+      estimated_cost_cents: 0,
+      estimated_cost_micro_cents: 0n,
+      request_metadata: {
+        execution_source: "extension",
+        provider: target.provider,
+        model: target.model,
+        usage_available: usage !== undefined,
+      },
+    });
+    return c.json(
+      successResponse<AiExecutionResponse>({
+        output: result.content,
+        usage: {
+          tokens_input: usage?.promptTokens ?? 0,
+          tokens_output: usage?.completionTokens ?? 0,
+          tokens_cached_input: usage?.cachedInputTokens,
+          latency_ms: latency,
+          estimated_cost_cents: 0,
+          finish_reason: result.finishReason,
+        },
+        truncated: result.finishReason === "length" ? true : undefined,
+        generated_media: result.generatedMedia,
+      })
+    );
+  }
+
   async function handleAIRequest(c: any) {
+    const token = c.req.header("X-ShapeShyft-Extension-Token");
+    if (token !== undefined) return handleExtensionRequest(c, token);
     const startTime = Date.now();
 
     const validationResult = await validateAndGetContext(c, "invoke");

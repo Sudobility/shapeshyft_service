@@ -89,3 +89,11 @@ export {
   type ApiServer,
   type ApiServerConfig,
 } from "./server/api-server.js";
+
+export type {
+  ExecutionPlan,
+  ExecutionResult,
+  ExtensionDispatcher,
+  ExtensionSession,
+  ExtensionTarget,
+} from "./extension-dispatch.js";
