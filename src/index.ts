@@ -97,3 +97,9 @@ export type {
   ExtensionSession,
   ExtensionTarget,
 } from "./extension-dispatch.js";
+
+// MCP tools for the routes above; the API shells mount them.
+export {
+  createServiceMcpTools,
+  type ServiceMcpToolsOptions,
+} from "./mcp/index.js";

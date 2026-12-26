@@ -86,3 +86,12 @@ suites (not `bun test`). Published to GitHub Packages, not npm.
 The DB suite refuses non-localhost URLs (`@sudobility/test-db-guard`) and uses a
 separate config (`vitest.db.config.ts`, no file parallelism — one shared DB);
 `vitest.config.ts` excludes `*.db.test.ts`.
+
+## MCP tools (keep in sync with the routes)
+
+The MCP tools for the routes in this package live in `src/mcp/tools/`, one file
+per route file, exported as `createServiceMcpTools`. Each tool names the route
+it wraps (`route: "METHOD /api/v1/..."`) and its `input` mirrors the route's
+zod schema. Whenever a route here is added, changed (path, method, parameters,
+body fields, auth or permission rules) or removed, update its tool in the same
+change. The shells' route-coverage tests fail otherwise.
